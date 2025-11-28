@@ -116,7 +116,6 @@ export class SSHEd25519Identity {
  */
 export class SSHEd25519Recipient {
   private ed25519Key!: sshpk.Key;
-  private curve25519Key!: sshpk.Key;
   private x25519PublicKeyBytes: Buffer | null = null;
 
   constructor(private sshPublicKey: string) {
@@ -130,17 +129,22 @@ export class SSHEd25519Recipient {
     try {
       // Parse SSH Ed25519 public key (use 'ssh' format for public keys)
       this.ed25519Key = sshpk.parseKey(this.sshPublicKey, 'ssh');
-      
+
       if (this.ed25519Key.type !== 'ed25519') {
         throw new Error(`Expected Ed25519 key, got ${this.ed25519Key.type}`);
       }
-      
-      // Use sshpk's derive() method to convert Ed25519 → Curve25519
-      this.curve25519Key = (this.ed25519Key as any).derive('curve25519');
 
-      // Extract public key bytes
-      this.x25519PublicKeyBytes = (this.curve25519Key as any).part.A.data;
-      
+      // Ed25519 public keys can be directly used as X25519 public keys
+      // Extract the public key bytes directly from the Ed25519 key
+      const parts = (this.ed25519Key as any).parts || (this.ed25519Key as any)._parts;
+      const publicKeyPart = parts.find((p: any) => p.name === 'A');
+
+      if (!publicKeyPart || !publicKeyPart.data) {
+        throw new Error('Failed to extract Ed25519 public key bytes');
+      }
+
+      this.x25519PublicKeyBytes = publicKeyPart.data;
+
     } catch (error) {
       throw new Error(`Failed to initialize SSH Ed25519 recipient: ${error instanceof Error ? error.message : 'Unknown error'}`);
     }
