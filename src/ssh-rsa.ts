@@ -77,7 +77,6 @@ export class SSHRSAIdentity {
 
       const jwk: any = {
         kty: 'RSA',
-        use: 'enc',  // Key usage for encryption/decryption
         n: toBase64Url(nPart.data),
         e: toBase64Url(ePart.data),
       };
@@ -233,7 +232,6 @@ export class SSHRSARecipient {
 
       const jwk: any = {
         kty: 'RSA',
-        use: 'enc',  // Key usage for encryption/decryption
         n: toBase64Url(nPart.data),
         e: toBase64Url(ePart.data),
       };
