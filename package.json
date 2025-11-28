@@ -1,6 +1,7 @@
 {
   "name": "typeage-ssh-example",
   "version": "1.0.0",
+  "type": "module",
   "description": "example using typage with ssh",
   "main": "index.js",
   "scripts": {

@@ -128,8 +128,8 @@ export class SSHEd25519Recipient {
    */
   async initialize(): Promise<void> {
     try {
-      // Parse SSH Ed25519 public key
-      this.ed25519Key = sshpk.parseKey(this.sshPublicKey, 'openssh');
+      // Parse SSH Ed25519 public key (use 'ssh' format for public keys)
+      this.ed25519Key = sshpk.parseKey(this.sshPublicKey, 'ssh');
       
       if (this.ed25519Key.type !== 'ed25519') {
         throw new Error(`Expected Ed25519 key, got ${this.ed25519Key.type}`);

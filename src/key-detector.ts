@@ -2,6 +2,8 @@
  * Key type detection utilities
  */
 
+import sshpk from 'sshpk';
+
 export enum KeyType {
   AGE_X25519 = 'age-x25519',
   SSH_RSA = 'ssh-rsa',
@@ -36,30 +38,29 @@ export function detectKeyType(keyString: string): KeyType {
     return KeyType.SSH_ED25519;
   }
   
-  // SSH private keys (OpenSSH format)
-  if (trimmedKey.includes('BEGIN OPENSSH PRIVATE KEY')) {
-    // Need to parse the key to determine the algorithm
+  // SSH private keys (OpenSSH format) or PEM format
+  if (trimmedKey.includes('BEGIN OPENSSH PRIVATE KEY') ||
+      trimmedKey.includes('BEGIN RSA PRIVATE KEY') ||
+      trimmedKey.includes('BEGIN PRIVATE KEY')) {
+    // Use sshpk to parse and determine the actual key type
     try {
-      // Look for algorithm indicators in the key
-      if (trimmedKey.includes('ssh-rsa') || trimmedKey.includes('rsa-sha2')) {
+      const parsed = sshpk.parsePrivateKey(trimmedKey, 'auto');
+
+      switch (parsed.type) {
+        case 'rsa':
+          return KeyType.SSH_RSA;
+        case 'ed25519':
+          return KeyType.SSH_ED25519;
+        default:
+          return KeyType.UNKNOWN;
+      }
+    } catch {
+      // If parsing fails, try to detect from PEM headers
+      if (trimmedKey.includes('BEGIN RSA PRIVATE KEY')) {
         return KeyType.SSH_RSA;
       }
-      if (trimmedKey.includes('ssh-ed25519')) {
-        return KeyType.SSH_ED25519;
-      }
-      
-      // If we can't determine from content, we'll need to parse it
-      // This is a fallback - in practice sshpk will parse it
-      return KeyType.UNKNOWN;
-    } catch {
       return KeyType.UNKNOWN;
     }
-  }
-  
-  // PEM format keys
-  if (trimmedKey.includes('BEGIN RSA PRIVATE KEY') || 
-      trimmedKey.includes('BEGIN PRIVATE KEY')) {
-    return KeyType.SSH_RSA;
   }
   
   return KeyType.UNKNOWN;

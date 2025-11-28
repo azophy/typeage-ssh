@@ -29,15 +29,46 @@ describe('typage-ssh Package Tests', () => {
   let testString: string = '';
 
   beforeAll(async () => {
-    console.log('🔑 Generating test key pairs...');
+    console.log('🔑 Using test key fixtures...');
 
-    // Generate SSH RSA key pair
-    const rsaPrivateKey = sshpk.generatePrivateKey('rsa', { bits: 2048 });
-    const rsaPublicKey = rsaPrivateKey.toPublic();
+    // Use actual SSH key fixtures (these are test keys, not real secrets)
+    const ed25519PublicKeySSH = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIK10wqH4cBdN9bgazQFhwGq/W5npfT04GnDJAy5GJ5cw test@example.com';
+    const ed25519PrivateKeySSH = `-----BEGIN OPENSSH PRIVATE KEY-----
+b3BlbnNzaC1rZXktdjEAAAAABG5vbmUAAAAEbm9uZQAAAAAAAAABAAAAMwAAAAtzc2gtZW
+QyNTUxOQAAACCtdMKh+HAXTfW4Gs0BYcBqv1uZ6X09OBpwyQMuRieXMAAAAJi7FwGTuxcB
+kwAAAAtzc2gtZWQyNTUxOQAAACCtdMKh+HAXTfW4Gs0BYcBqv1uZ6X09OBpwyQMuRieXMA
+AAAEB6a7WhXF7wdLLzuyaG2TqvNmvpDi6eiC7j2jpg6AFQ+K10wqH4cBdN9bgazQFhwGq/
+W5npfT04GnDJAy5GJ5cwAAAAEHRlc3RAZXhhbXBsZS5jb20BAgMEBQ==
+-----END OPENSSH PRIVATE KEY-----`;
 
-    // Generate SSH Ed25519 key pair  
-    const ed25519PrivateKey = sshpk.generatePrivateKey('ed25519');
-    const ed25519PublicKey = ed25519PrivateKey.toPublic();
+    const rsaPublicKeySSH = 'ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAABAQDJKN9QOB11r1nBTREKM1d9JdT6EyhNU8zzVsxgHUqinN6gtbIl1lv4Y9/L73rURrXt0jBOaQ2hqZU2pR2kuQ+alH5PD+bQl3kX/rrKf3+5ZJaCFUGiGc7G0LV5fKiZLfTcelkKKZAE+BrujcVfjHFnUWaIfO/YNYAEwFRxICRXvNOu4cNclTnNQoBjdD4NjyyyEqWE3I6NVI473uQpF/ae22SK88NZGBwfzYwg+hdzQY+jDlyCJDpIUCFK5beVx1ymveGH5vbLyg8DGJ8mtLmg2a1OgyxxKIJwed2sVyvQORNG7wvgK+YmxH/xNRHWUV5nO/+zlJm+IGoJlueFkJzx test@example.com';
+    const rsaPrivateKeySSH = `-----BEGIN OPENSSH PRIVATE KEY-----
+b3BlbnNzaC1rZXktdjEAAAAABG5vbmUAAAAEbm9uZQAAAAAAAAABAAABFwAAAAdzc2gtcn
+NhAAAAAwEAAQAAAQEAySjfUDgdda9ZwU0RCjNXfSXU+hMoTVPM81bMYB1KopzeoLWyJdZb
++GPfy+961Ea17dIwTmkNoamVNqUdpLkPmpR+Tw/m0Jd5F/66yn9/uWSWghVBohnOxtC1eX
+yomS303HpZCimQBPga7o3FX4xxZ1FmiHzv2DWABMBUcSAkV7zTruHDXJU5zUKAY3Q+DY8s
+shKlhNyOjVSOO97kKRf2nttkivPDWRgcH82MIPoXc0GPow5cgiQ6SFAhSuW3lcdcpr3hh+
+b2y8oPAxifJrS5oNmtToMscSiCcHndrFcr0DkTRu8L4CvmJsR/8TUR1lFeZzv/s5SZviBq
+CZbnhZCc8QAAA8gekuuuHpLrrgAAAAdzc2gtcnNhAAABAQDJKN9QOB11r1nBTREKM1d9Jd
+T6EyhNU8zzVsxgHUqinN6gtbIl1lv4Y9/L73rURrXt0jBOaQ2hqZU2pR2kuQ+alH5PD+bQ
+l3kX/rrKf3+5ZJaCFUGiGc7G0LV5fKiZLfTcelkKKZAE+BrujcVfjHFnUWaIfO/YNYAEwF
+RxICRXvNOu4cNclTnNQoBjdD4NjyyyEqWE3I6NVI473uQpF/ae22SK88NZGBwfzYwg+hdz
+QY+jDlyCJDpIUCFK5beVx1ymveGH5vbLyg8DGJ8mtLmg2a1OgyxxKIJwed2sVyvQORNG7w
+vgK+YmxH/xNRHWUV5nO/+zlJm+IGoJlueFkJzxAAAAAwEAAQAAAQAQGb7h/1PQTxQqhh4W
+iGx4vlXxHCZuJgZx9aEPElkecdrZ1yEmqSUcWPYZLxZQNkaqfdfS9tKZ/WZNhOK+A/ftQf
+RoJJgvWuhc1M0jlxfkgVoQmF3z+QfVXvAfhKxD8ms2WG6XAyOdWjRhoqRJFQcgo2HHC+Tw
+k7um5bP8h/uQsA6W2h3rgxSLqk6hb9DN2kh0NwkpVSvMdWE+GGZfixVGH5+5d+U/O1ecWc
+h9nPE1iKirFDgWkE9aZZuQ/wlP6B5EG5GdfA0VrAYiURzEfLXUuphk39bYLAgfyrtN+L+d
+AZkNdPxr77J9LISkBw48JAUDAiV4GHoK9H+yiJnnnJCfAAAAgBLCD1BEe2QNylAbpENF/h
+VvRuDhwMrmAwFuQJejaSf87JUQNS2fwPYm+ihpOpH+76GLeUjMZpTf6d7jNl05WqZhtM9q
+p5yPvB4G71xr/YVdXQ3PA/BZV1PKeDfcgAb/Aw2AvgIFxbpyVi5ik2DIUA9Hgr3/IzBgeE
+aiKQgKlpVoAAAAgQDmCkl7FtnVP/ZeY8Cs0/zo3qNXm/0HdHUUyok/iUFTzVXaZaByV5wY
+4cteto2OjQgjXJGHi4qX/zfp6CcDC1RAizYLc5IP6pv/F2FG78Mx40uYnuc9T1JmymzDE6
+SZM4aDWoPABClV+FyxmesX7uLZQoMDD8yL/MsEIO5pRXW2IwAAAIEA39w+1hC7K5xDTy3f
+VR1oR11BzQaBVIF5nHXqRsDOtt3fvIG6vtUX04bzbAk1z1+CDrT8GpeoTbLUbgQ1A80Fdr
+mdLVBBKEpGAogrP9URlCn54du9n1ZnblrsxEby3hMcBjJaXgrnlBFE8d4sRCx6AYS2OwYG
+qYQCeRyL327DT9sAAAAQdGVzdEBleGFtcGxlLmNvbQECAw==
+-----END OPENSSH PRIVATE KEY-----`;
 
     // Generate Age X25519 key pair
     const ageIdentity = await age.generateIdentity();
@@ -46,15 +77,15 @@ describe('typage-ssh Package Tests', () => {
     keyPairs = [
       {
         type: 'SSH RSA',
-        publicKey: rsaPublicKey.toString('ssh'),
-        privateKey: rsaPrivateKey.toString('openssh'),
-        description: `RSA ${rsaPrivateKey.size}-bit`
+        publicKey: rsaPublicKeySSH,
+        privateKey: rsaPrivateKeySSH,
+        description: 'RSA 2048-bit'
       },
       {
-        type: 'SSH Ed25519', 
-        publicKey: ed25519PublicKey.toString('ssh'),
-        privateKey: ed25519PrivateKey.toString('openssh'),
-        description: `Ed25519 ${ed25519PrivateKey.size}-bit`
+        type: 'SSH Ed25519',
+        publicKey: ed25519PublicKeySSH,
+        privateKey: ed25519PrivateKeySSH,
+        description: 'Ed25519 256-bit'
       },
       {
         type: 'Age X25519',
@@ -66,7 +97,7 @@ describe('typage-ssh Package Tests', () => {
 
     testString = generateRandomString(80);
 
-    console.log('✅ Generated key pairs:');
+    console.log('✅ Loaded key pairs:');
     keyPairs.forEach(kp => {
       console.log(`   ${kp.type}: ${kp.description}`);
       console.log(`     Public: ${kp.publicKey.substring(0, 50)}...`);
@@ -342,18 +373,24 @@ describe('Performance Tests', () => {
     console.log('⚡ Testing encryption performance...');
 
     // Generate keys
-    const ed25519PrivateKey = sshpk.generatePrivateKey('ed25519');
-    const ed25519PublicKey = ed25519PrivateKey.toPublic();
+    const ed25519PublicKeySSH = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIK10wqH4cBdN9bgazQFhwGq/W5npfT04GnDJAy5GJ5cw test@example.com';
+    const ed25519PrivateKeySSH = `-----BEGIN OPENSSH PRIVATE KEY-----
+b3BlbnNzaC1rZXktdjEAAAAABG5vbmUAAAAEbm9uZQAAAAAAAAABAAAAMwAAAAtzc2gtZW
+QyNTUxOQAAACCtdMKh+HAXTfW4Gs0BYcBqv1uZ6X09OBpwyQMuRieXMAAAAJi7FwGTuxcB
+kwAAAAtzc2gtZWQyNTUxOQAAACCtdMKh+HAXTfW4Gs0BYcBqv1uZ6X09OBpwyQMuRieXMA
+AAAEB6a7WhXF7wdLLzuyaG2TqvNmvpDi6eiC7j2jpg6AFQ+K10wqH4cBdN9bgazQFhwGq/
+W5npfT04GnDJAy5GJ5cwAAAAEHRlc3RAZXhhbXBsZS5jb20BAgMEBQ==
+-----END OPENSSH PRIVATE KEY-----`;
     const ageIdentity = await age.generateIdentity();
     const ageRecipient = await age.identityToRecipient(ageIdentity);
 
     const publicKeys = [
-      ed25519PublicKey.toString('ssh'),
+      ed25519PublicKeySSH,
       ageRecipient
     ];
 
     const privateKeys = [
-      ed25519PrivateKey.toString('openssh'),
+      ed25519PrivateKeySSH,
       ageIdentity
     ];
 

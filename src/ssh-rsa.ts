@@ -175,8 +175,8 @@ export class SSHRSARecipient {
    */
   async initialize(): Promise<void> {
     try {
-      // Parse SSH RSA public key
-      this.rsaKey = sshpk.parseKey(this.sshPublicKey, 'openssh');
+      // Parse SSH RSA public key (use 'ssh' format for public keys)
+      this.rsaKey = sshpk.parseKey(this.sshPublicKey, 'ssh');
       
       if (this.rsaKey.type !== 'rsa') {
         throw new Error(`Expected RSA key, got ${this.rsaKey.type}`);
