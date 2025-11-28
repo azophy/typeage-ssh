@@ -4,13 +4,14 @@
 
 import sshpk from 'sshpk';
 import * as age from 'age-encryption';
+import type { webcrypto } from 'crypto';
 
 /**
  * SSH RSA Identity using key wrapping approach
  */
 export class SSHRSAIdentity {
-  private rsaKey: sshpk.PrivateKey;
-  private rsaCryptoKey: CryptoKey | null = null;
+  private rsaKey!: sshpk.PrivateKey;
+  private rsaCryptoKey: webcrypto.CryptoKey | null = null;
 
   constructor(private sshPrivateKey: string) {
     // Keys will be initialized in initialize()
@@ -28,9 +29,9 @@ export class SSHRSAIdentity {
         throw new Error(`Expected RSA key, got ${this.rsaKey.type}`);
       }
       
-      // Convert to Web Crypto API format
-      const jwk = this.rsaKey.toBuffer('jwk');
-      const jwkObject = JSON.parse(jwk.toString());
+      // Convert to Web Crypto API format using pem format
+      const pem = this.rsaKey.toBuffer('pem');
+      const jwkObject = await this.rsaToJwk(pem.toString(), this.rsaKey);
       
       this.rsaCryptoKey = await crypto.subtle.importKey(
         'jwk',
@@ -46,16 +47,64 @@ export class SSHRSAIdentity {
   }
 
   /**
-   * Required by typage Identity interface
+   * Helper to convert RSA key to JWK format
    */
-  async unwrap(stanza: any): Promise<Uint8Array> {
+  private async rsaToJwk(pem: string, key: sshpk.PrivateKey | sshpk.Key): Promise<any> {
+    // Extract key parts from sshpk key
+    const parts = (key as any).parts || (key as any)._parts;
+
+    // Build JWK object for RSA
+    const jwk: any = {
+      kty: 'RSA',
+      n: parts.find((p: any) => p.name === 'n')?.data.toString('base64url'),
+      e: parts.find((p: any) => p.name === 'e')?.data.toString('base64url'),
+    };
+
+    // Add private key components if this is a private key
+    const isPrivate = key.constructor.name.includes('PrivateKey');
+    if (isPrivate) {
+      const dPart = parts.find((p: any) => p.name === 'd');
+      const pPart = parts.find((p: any) => p.name === 'p');
+      const qPart = parts.find((p: any) => p.name === 'q');
+      const dmpPart = parts.find((p: any) => p.name === 'dmp1');
+      const dmqPart = parts.find((p: any) => p.name === 'dmq1');
+      const iqmpPart = parts.find((p: any) => p.name === 'iqmp');
+
+      if (dPart) jwk.d = dPart.data.toString('base64url');
+      if (pPart) jwk.p = pPart.data.toString('base64url');
+      if (qPart) jwk.q = qPart.data.toString('base64url');
+      if (dmpPart) jwk.dp = dmpPart.data.toString('base64url');
+      if (dmqPart) jwk.dq = dmqPart.data.toString('base64url');
+      if (iqmpPart) jwk.qi = iqmpPart.data.toString('base64url');
+    }
+
+    return jwk;
+  }
+
+  /**
+   * Required by age-encryption Identity interface
+   */
+  async unwrapFileKey(stanzas: age.Stanza[]): Promise<Uint8Array | null> {
+    // Find ssh-rsa stanza
+    const stanza = stanzas.find(s => s.args[0] === 'ssh-rsa');
+    if (!stanza) {
+      return null;
+    }
+
+    return await this.unwrapStanza(stanza);
+  }
+
+  /**
+   * Helper method to unwrap a single stanza
+   */
+  private async unwrapStanza(stanza: age.Stanza): Promise<Uint8Array> {
     if (!this.rsaCryptoKey) {
       throw new Error('Identity not initialized');
     }
 
     // Check if this is our custom RSA stanza
-    if (stanza.type !== 'ssh-rsa') {
-      throw new Error(`Unsupported stanza type for RSA identity: ${stanza.type}`);
+    if (stanza.args[0] !== 'ssh-rsa') {
+      throw new Error(`Unsupported stanza type for RSA identity: ${stanza.args[0]}`);
     }
 
     try {
@@ -77,7 +126,7 @@ export class SSHRSAIdentity {
       );
 
       // Perform X25519 key agreement with the ephemeral public key
-      const ephemeralPublicKeyBytes = stanza.args[0];
+      const ephemeralPublicKeyBytes = Buffer.from(stanza.args[1], 'base64');
       const ephemeralPublicKey = await crypto.subtle.importKey(
         'raw',
         ephemeralPublicKeyBytes,
@@ -114,8 +163,8 @@ export class SSHRSAIdentity {
  * SSH RSA Recipient using key wrapping approach
  */
 export class SSHRSARecipient {
-  private rsaKey: sshpk.Key;
-  private rsaCryptoKey: CryptoKey | null = null;
+  private rsaKey!: sshpk.Key;
+  private rsaCryptoKey: webcrypto.CryptoKey | null = null;
 
   constructor(private sshPublicKey: string) {
     // Key will be initialized in initialize()
@@ -133,9 +182,9 @@ export class SSHRSARecipient {
         throw new Error(`Expected RSA key, got ${this.rsaKey.type}`);
       }
       
-      // Convert to Web Crypto API format
-      const jwk = this.rsaKey.toBuffer('jwk');
-      const jwkObject = JSON.parse(jwk.toString());
+      // Convert to Web Crypto API format using pem format
+      const pem = this.rsaKey.toBuffer('pem');
+      const jwkObject = await this.rsaToJwk(pem.toString(), this.rsaKey);
       
       this.rsaCryptoKey = await crypto.subtle.importKey(
         'jwk',
@@ -151,9 +200,44 @@ export class SSHRSARecipient {
   }
 
   /**
-   * Required by typage Recipient interface
+   * Helper to convert RSA key to JWK format
    */
-  async wrap(fileKey: Uint8Array): Promise<any> {
+  private async rsaToJwk(pem: string, key: sshpk.PrivateKey | sshpk.Key): Promise<any> {
+    // Extract key parts from sshpk key
+    const parts = (key as any).parts || (key as any)._parts;
+
+    // Build JWK object for RSA
+    const jwk: any = {
+      kty: 'RSA',
+      n: parts.find((p: any) => p.name === 'n')?.data.toString('base64url'),
+      e: parts.find((p: any) => p.name === 'e')?.data.toString('base64url'),
+    };
+
+    // Add private key components if this is a private key
+    const isPrivate = key.constructor.name.includes('PrivateKey');
+    if (isPrivate) {
+      const dPart = parts.find((p: any) => p.name === 'd');
+      const pPart = parts.find((p: any) => p.name === 'p');
+      const qPart = parts.find((p: any) => p.name === 'q');
+      const dmpPart = parts.find((p: any) => p.name === 'dmp1');
+      const dmqPart = parts.find((p: any) => p.name === 'dmq1');
+      const iqmpPart = parts.find((p: any) => p.name === 'iqmp');
+
+      if (dPart) jwk.d = dPart.data.toString('base64url');
+      if (pPart) jwk.p = pPart.data.toString('base64url');
+      if (qPart) jwk.q = qPart.data.toString('base64url');
+      if (dmpPart) jwk.dp = dmpPart.data.toString('base64url');
+      if (dmqPart) jwk.dq = dmqPart.data.toString('base64url');
+      if (iqmpPart) jwk.qi = iqmpPart.data.toString('base64url');
+    }
+
+    return jwk;
+  }
+
+  /**
+   * Required by age-encryption Recipient interface
+   */
+  async wrapFileKey(fileKey: Uint8Array): Promise<age.Stanza[]> {
     if (!this.rsaCryptoKey) {
       throw new Error('Recipient not initialized');
     }
@@ -164,7 +248,7 @@ export class SSHRSARecipient {
         { name: 'X25519' },
         true,
         ['deriveBits']
-      );
+      ) as unknown as webcrypto.CryptoKeyPair;
 
       // Export X25519 private key to encrypt it with RSA
       const x25519PrivateKeyBytes = await crypto.subtle.exportKey(
@@ -186,11 +270,12 @@ export class SSHRSARecipient {
       );
 
       // Create custom age stanza for RSA-wrapped X25519
-      return {
-        type: 'ssh-rsa',
-        args: [new Uint8Array(x25519PublicKeyBytes)], // X25519 ephemeral public key
-        body: new Uint8Array(wrappedX25519Key)        // RSA-encrypted X25519 private key
-      };
+      const x25519PublicKeyBase64 = Buffer.from(x25519PublicKeyBytes).toString('base64');
+
+      return [new age.Stanza(
+        ['ssh-rsa', x25519PublicKeyBase64], // X25519 ephemeral public key
+        new Uint8Array(wrappedX25519Key)    // RSA-encrypted X25519 private key
+      )];
 
     } catch (error) {
       throw new Error(`Failed to wrap with RSA key: ${error instanceof Error ? error.message : 'Unknown error'}`);

@@ -4,14 +4,15 @@
 
 import sshpk from 'sshpk';
 import * as age from 'age-encryption';
+import type { webcrypto } from 'crypto';
 
 /**
  * SSH Ed25519 Identity that converts to X25519 using sshpk's derive() method
  */
 export class SSHEd25519Identity {
-  private ed25519Key: sshpk.PrivateKey;
-  private curve25519Key: sshpk.PrivateKey;
-  private x25519CryptoKey: CryptoKey | null = null;
+  private ed25519Key!: sshpk.PrivateKey;
+  private curve25519Key!: sshpk.PrivateKey;
+  private x25519CryptoKey: webcrypto.CryptoKey | null = null;
 
   constructor(private sshPrivateKey: string) {
     // Keys will be initialized in initialize()
@@ -30,10 +31,10 @@ export class SSHEd25519Identity {
       }
       
       // Use sshpk's derive() method to convert Ed25519 → Curve25519
-      this.curve25519Key = this.ed25519Key.derive('curve25519');
+      this.curve25519Key = (this.ed25519Key as any).derive('curve25519');
       
       // Convert to Web Crypto API X25519 key
-      const privateKeyBytes = this.curve25519Key.part.k.data;
+      const privateKeyBytes = (this.curve25519Key as any).part.k.data;
       
       this.x25519CryptoKey = await crypto.subtle.importKey(
         'raw',
@@ -49,20 +50,33 @@ export class SSHEd25519Identity {
   }
 
   /**
-   * Required by typage Identity interface
+   * Required by age-encryption Identity interface
    */
-  async unwrap(stanza: any): Promise<Uint8Array> {
+  async unwrapFileKey(stanzas: age.Stanza[]): Promise<Uint8Array | null> {
+    // Find X25519 stanza
+    const stanza = stanzas.find(s => s.args[0] === 'X25519');
+    if (!stanza) {
+      return null;
+    }
+
+    return await this.unwrapStanza(stanza);
+  }
+
+  /**
+   * Helper method to unwrap a single stanza
+   */
+  private async unwrapStanza(stanza: age.Stanza): Promise<Uint8Array> {
     if (!this.x25519CryptoKey) {
       throw new Error('Identity not initialized');
     }
 
-    if (stanza.type !== 'X25519') {
-      throw new Error(`Unsupported stanza type: ${stanza.type}`);
+    if (stanza.args[0] !== 'X25519') {
+      throw new Error(`Unsupported stanza type: ${stanza.args[0]}`);
     }
 
     try {
-      // Extract ephemeral public key from stanza
-      const ephemeralPublicKeyBytes = stanza.args[0];
+      // Extract ephemeral public key from stanza (args[1] contains base64-encoded key)
+      const ephemeralPublicKeyBytes = Buffer.from(stanza.args[1], 'base64');
       
       // Import ephemeral public key
       const ephemeralPublicKey = await crypto.subtle.importKey(
@@ -101,8 +115,8 @@ export class SSHEd25519Identity {
  * SSH Ed25519 Recipient that converts to X25519 using sshpk's derive() method
  */
 export class SSHEd25519Recipient {
-  private ed25519Key: sshpk.Key;
-  private curve25519Key: sshpk.Key;
+  private ed25519Key!: sshpk.Key;
+  private curve25519Key!: sshpk.Key;
   private x25519PublicKeyBytes: Buffer | null = null;
 
   constructor(private sshPublicKey: string) {
@@ -122,10 +136,10 @@ export class SSHEd25519Recipient {
       }
       
       // Use sshpk's derive() method to convert Ed25519 → Curve25519
-      this.curve25519Key = this.ed25519Key.derive('curve25519');
-      
+      this.curve25519Key = (this.ed25519Key as any).derive('curve25519');
+
       // Extract public key bytes
-      this.x25519PublicKeyBytes = this.curve25519Key.part.A.data;
+      this.x25519PublicKeyBytes = (this.curve25519Key as any).part.A.data;
       
     } catch (error) {
       throw new Error(`Failed to initialize SSH Ed25519 recipient: ${error instanceof Error ? error.message : 'Unknown error'}`);
@@ -133,9 +147,9 @@ export class SSHEd25519Recipient {
   }
 
   /**
-   * Required by typage Recipient interface
+   * Required by age-encryption Recipient interface
    */
-  async wrap(fileKey: Uint8Array): Promise<any> {
+  async wrapFileKey(fileKey: Uint8Array): Promise<age.Stanza[]> {
     if (!this.x25519PublicKeyBytes) {
       throw new Error('Recipient not initialized');
     }
@@ -146,7 +160,7 @@ export class SSHEd25519Recipient {
         { name: 'X25519' },
         true,
         ['deriveBits']
-      );
+      ) as unknown as webcrypto.CryptoKeyPair;
 
       // Import recipient's public key for ECDH
       const recipientPublicKey = await crypto.subtle.importKey(
@@ -173,11 +187,12 @@ export class SSHEd25519Recipient {
       // Create age X25519 stanza
       // Note: This is a simplified implementation for demonstration
       // A full implementation would properly wrap the fileKey with the shared secret
-      return {
-        type: 'X25519',
-        args: [new Uint8Array(ephemeralPublicKeyBytes)],
-        body: new Uint8Array(sharedSecret).slice(0, 16) // Simplified wrapping
-      };
+      const ephemeralPublicKeyBase64 = Buffer.from(ephemeralPublicKeyBytes).toString('base64');
+
+      return [new age.Stanza(
+        ['X25519', ephemeralPublicKeyBase64],
+        new Uint8Array(sharedSecret).slice(0, 16) // Simplified wrapping
+      )];
 
     } catch (error) {
       throw new Error(`Failed to wrap: ${error instanceof Error ? error.message : 'Unknown error'}`);

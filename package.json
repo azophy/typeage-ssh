@@ -4,13 +4,18 @@
   "description": "example using typage with ssh",
   "main": "index.js",
   "scripts": {
-    "test": "vitest run"
+    "test": "vitest run",
+    "lint": "tsc --noEmit"
   },
   "author": "",
   "license": "ISC",
   "dependencies": {
     "age-encryption": "^0.2.4",
     "sshpk": "^1.18.0",
+    "typescript": "^5.9.3",
     "vitest": "^4.0.14"
+  },
+  "devDependencies": {
+    "@types/sshpk": "^1.17.4"
   }
 }
