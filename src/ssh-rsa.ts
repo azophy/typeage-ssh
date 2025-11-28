@@ -40,7 +40,7 @@ export class SSHRSAIdentity {
         false,
         ['decrypt']
       );
-      
+
     } catch (error) {
       throw new Error(`Failed to initialize SSH RSA identity: ${error instanceof Error ? error.message : 'Unknown error'}`);
     }
@@ -50,35 +50,64 @@ export class SSHRSAIdentity {
    * Helper to convert RSA key to JWK format
    */
   private async rsaToJwk(pem: string, key: sshpk.PrivateKey | sshpk.Key): Promise<any> {
-    // Extract key parts from sshpk key
-    const parts = (key as any).parts || (key as any)._parts;
+    try {
+      // Extract key parts from sshpk key
+      const parts = (key as any).parts || (key as any)._parts;
 
-    // Build JWK object for RSA
-    const jwk: any = {
-      kty: 'RSA',
-      n: parts.find((p: any) => p.name === 'n')?.data.toString('base64url'),
-      e: parts.find((p: any) => p.name === 'e')?.data.toString('base64url'),
-    };
+      if (!parts || !Array.isArray(parts)) {
+        throw new Error('Invalid key parts structure');
+      }
 
-    // Add private key components if this is a private key
-    const isPrivate = key.constructor.name.includes('PrivateKey');
-    if (isPrivate) {
-      const dPart = parts.find((p: any) => p.name === 'd');
-      const pPart = parts.find((p: any) => p.name === 'p');
-      const qPart = parts.find((p: any) => p.name === 'q');
-      const dmpPart = parts.find((p: any) => p.name === 'dmp1');
-      const dmqPart = parts.find((p: any) => p.name === 'dmq1');
-      const iqmpPart = parts.find((p: any) => p.name === 'iqmp');
+      // Helper to convert Buffer to base64url
+      const toBase64Url = (buffer: Buffer | undefined): string | undefined => {
+        if (!buffer) return undefined;
+        return buffer.toString('base64')
+          .replace(/\+/g, '-')
+          .replace(/\//g, '_')
+          .replace(/=/g, '');
+      };
 
-      if (dPart) jwk.d = dPart.data.toString('base64url');
-      if (pPart) jwk.p = pPart.data.toString('base64url');
-      if (qPart) jwk.q = qPart.data.toString('base64url');
-      if (dmpPart) jwk.dp = dmpPart.data.toString('base64url');
-      if (dmqPart) jwk.dq = dmqPart.data.toString('base64url');
-      if (iqmpPart) jwk.qi = iqmpPart.data.toString('base64url');
+      // Build JWK object for RSA
+      const nPart = parts.find((p: any) => p.name === 'n');
+      const ePart = parts.find((p: any) => p.name === 'e');
+
+      if (!nPart?.data || !ePart?.data) {
+        throw new Error('Missing required RSA public key components (n, e)');
+      }
+
+      const jwk: any = {
+        kty: 'RSA',
+        use: 'enc',  // Key usage for encryption/decryption
+        n: toBase64Url(nPart.data),
+        e: toBase64Url(ePart.data),
+      };
+
+      // Add private key components if this is a private key
+      const isPrivate = key.constructor.name.includes('PrivateKey');
+      if (isPrivate) {
+        const dPart = parts.find((p: any) => p.name === 'd');
+        const pPart = parts.find((p: any) => p.name === 'p');
+        const qPart = parts.find((p: any) => p.name === 'q');
+        const dmpPart = parts.find((p: any) => p.name === 'dmp1');
+        const dmqPart = parts.find((p: any) => p.name === 'dmq1');
+        const iqmpPart = parts.find((p: any) => p.name === 'iqmp');
+
+        if (!dPart?.data) {
+          throw new Error('Missing required RSA private key component (d)');
+        }
+
+        jwk.d = toBase64Url(dPart.data);
+        if (pPart?.data) jwk.p = toBase64Url(pPart.data);
+        if (qPart?.data) jwk.q = toBase64Url(qPart.data);
+        if (dmpPart?.data) jwk.dp = toBase64Url(dmpPart.data);
+        if (dmqPart?.data) jwk.dq = toBase64Url(dmqPart.data);
+        if (iqmpPart?.data) jwk.qi = toBase64Url(iqmpPart.data);
+      }
+
+      return jwk;
+    } catch (error) {
+      throw new Error(`Failed to convert RSA key to JWK: ${error instanceof Error ? error.message : 'Unknown error'}`);
     }
-
-    return jwk;
   }
 
   /**
@@ -108,41 +137,15 @@ export class SSHRSAIdentity {
     }
 
     try {
-      // Decrypt the wrapped X25519 private key using RSA
-      const wrappedX25519Key = stanza.body;
-      const x25519KeyBytes = await crypto.subtle.decrypt(
+      // Decrypt the RSA-encrypted symmetric key
+      const encryptedSymmetricKey = stanza.body;
+      const symmetricKey = await crypto.subtle.decrypt(
         { name: 'RSA-OAEP' },
         this.rsaCryptoKey,
-        wrappedX25519Key
+        encryptedSymmetricKey
       );
 
-      // Import the unwrapped X25519 private key
-      const x25519PrivateKey = await crypto.subtle.importKey(
-        'raw',
-        x25519KeyBytes,
-        { name: 'X25519' },
-        false,
-        ['deriveBits']
-      );
-
-      // Perform X25519 key agreement with the ephemeral public key
-      const ephemeralPublicKeyBytes = Buffer.from(stanza.args[1], 'base64');
-      const ephemeralPublicKey = await crypto.subtle.importKey(
-        'raw',
-        ephemeralPublicKeyBytes,
-        { name: 'X25519' },
-        false,
-        []
-      );
-
-      // Derive shared secret
-      const sharedSecret = await crypto.subtle.deriveBits(
-        { name: 'X25519', public: ephemeralPublicKey },
-        x25519PrivateKey,
-        256
-      );
-
-      return new Uint8Array(sharedSecret);
+      return new Uint8Array(symmetricKey);
 
     } catch (error) {
       throw new Error(`Failed to unwrap with RSA key: ${error instanceof Error ? error.message : 'Unknown error'}`);
@@ -203,39 +206,70 @@ export class SSHRSARecipient {
    * Helper to convert RSA key to JWK format
    */
   private async rsaToJwk(pem: string, key: sshpk.PrivateKey | sshpk.Key): Promise<any> {
-    // Extract key parts from sshpk key
-    const parts = (key as any).parts || (key as any)._parts;
+    try {
+      // Extract key parts from sshpk key
+      const parts = (key as any).parts || (key as any)._parts;
 
-    // Build JWK object for RSA
-    const jwk: any = {
-      kty: 'RSA',
-      n: parts.find((p: any) => p.name === 'n')?.data.toString('base64url'),
-      e: parts.find((p: any) => p.name === 'e')?.data.toString('base64url'),
-    };
+      if (!parts || !Array.isArray(parts)) {
+        throw new Error('Invalid key parts structure');
+      }
 
-    // Add private key components if this is a private key
-    const isPrivate = key.constructor.name.includes('PrivateKey');
-    if (isPrivate) {
-      const dPart = parts.find((p: any) => p.name === 'd');
-      const pPart = parts.find((p: any) => p.name === 'p');
-      const qPart = parts.find((p: any) => p.name === 'q');
-      const dmpPart = parts.find((p: any) => p.name === 'dmp1');
-      const dmqPart = parts.find((p: any) => p.name === 'dmq1');
-      const iqmpPart = parts.find((p: any) => p.name === 'iqmp');
+      // Helper to convert Buffer to base64url
+      const toBase64Url = (buffer: Buffer | undefined): string | undefined => {
+        if (!buffer) return undefined;
+        return buffer.toString('base64')
+          .replace(/\+/g, '-')
+          .replace(/\//g, '_')
+          .replace(/=/g, '');
+      };
 
-      if (dPart) jwk.d = dPart.data.toString('base64url');
-      if (pPart) jwk.p = pPart.data.toString('base64url');
-      if (qPart) jwk.q = qPart.data.toString('base64url');
-      if (dmpPart) jwk.dp = dmpPart.data.toString('base64url');
-      if (dmqPart) jwk.dq = dmqPart.data.toString('base64url');
-      if (iqmpPart) jwk.qi = iqmpPart.data.toString('base64url');
+      // Build JWK object for RSA
+      const nPart = parts.find((p: any) => p.name === 'n');
+      const ePart = parts.find((p: any) => p.name === 'e');
+
+      if (!nPart?.data || !ePart?.data) {
+        throw new Error('Missing required RSA public key components (n, e)');
+      }
+
+      const jwk: any = {
+        kty: 'RSA',
+        use: 'enc',  // Key usage for encryption/decryption
+        n: toBase64Url(nPart.data),
+        e: toBase64Url(ePart.data),
+      };
+
+      // Add private key components if this is a private key
+      const isPrivate = key.constructor.name.includes('PrivateKey');
+      if (isPrivate) {
+        const dPart = parts.find((p: any) => p.name === 'd');
+        const pPart = parts.find((p: any) => p.name === 'p');
+        const qPart = parts.find((p: any) => p.name === 'q');
+        const dmpPart = parts.find((p: any) => p.name === 'dmp1');
+        const dmqPart = parts.find((p: any) => p.name === 'dmq1');
+        const iqmpPart = parts.find((p: any) => p.name === 'iqmp');
+
+        if (!dPart?.data) {
+          throw new Error('Missing required RSA private key component (d)');
+        }
+
+        jwk.d = toBase64Url(dPart.data);
+        if (pPart?.data) jwk.p = toBase64Url(pPart.data);
+        if (qPart?.data) jwk.q = toBase64Url(qPart.data);
+        if (dmpPart?.data) jwk.dp = toBase64Url(dmpPart.data);
+        if (dmqPart?.data) jwk.dq = toBase64Url(dmqPart.data);
+        if (iqmpPart?.data) jwk.qi = toBase64Url(iqmpPart.data);
+      }
+
+      return jwk;
+    } catch (error) {
+      throw new Error(`Failed to convert RSA key to JWK: ${error instanceof Error ? error.message : 'Unknown error'}`);
     }
-
-    return jwk;
   }
 
   /**
    * Required by age-encryption Recipient interface
+   * The fileKey is the key that will be used to encrypt the actual file content.
+   * We need to encrypt this fileKey with the RSA public key.
    */
   async wrapFileKey(fileKey: Uint8Array): Promise<age.Stanza[]> {
     if (!this.rsaCryptoKey) {
@@ -243,41 +277,21 @@ export class SSHRSARecipient {
     }
 
     try {
-      // Generate a fresh X25519 key pair for this encryption
-      const x25519KeyPair = await crypto.subtle.generateKey(
-        { name: 'X25519' },
-        true,
-        ['deriveBits']
-      ) as unknown as webcrypto.CryptoKeyPair;
-
-      // Export X25519 private key to encrypt it with RSA
-      const x25519PrivateKeyBytes = await crypto.subtle.exportKey(
-        'raw',
-        x25519KeyPair.privateKey
-      );
-
-      // Encrypt X25519 private key with RSA public key
-      const wrappedX25519Key = await crypto.subtle.encrypt(
+      // Encrypt the provided fileKey directly with RSA public key
+      const encryptedFileKey = await crypto.subtle.encrypt(
         { name: 'RSA-OAEP' },
         this.rsaCryptoKey,
-        x25519PrivateKeyBytes
+        fileKey
       );
 
-      // Export X25519 public key for the stanza
-      const x25519PublicKeyBytes = await crypto.subtle.exportKey(
-        'raw',
-        x25519KeyPair.publicKey
-      );
-
-      // Create custom age stanza for RSA-wrapped X25519
-      const x25519PublicKeyBase64 = Buffer.from(x25519PublicKeyBytes).toString('base64');
-
+      // Create custom age stanza for RSA-wrapped file key
       return [new age.Stanza(
-        ['ssh-rsa', x25519PublicKeyBase64], // X25519 ephemeral public key
-        new Uint8Array(wrappedX25519Key)    // RSA-encrypted X25519 private key
+        ['ssh-rsa'], // RSA recipient identifier
+        new Uint8Array(encryptedFileKey) // RSA-encrypted file key
       )];
 
     } catch (error) {
+      console.log('wrapFIleKey error', error)
       throw new Error(`Failed to wrap with RSA key: ${error instanceof Error ? error.message : 'Unknown error'}`);
     }
   }

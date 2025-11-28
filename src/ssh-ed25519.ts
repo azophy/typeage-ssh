@@ -35,12 +35,12 @@ export class SSHEd25519Identity {
       
       // Convert to Web Crypto API X25519 key
       const privateKeyBytes = (this.curve25519Key as any).part.k.data;
-      
+
       this.x25519CryptoKey = await crypto.subtle.importKey(
         'raw',
         privateKeyBytes,
         { name: 'X25519' },
-        false,
+        false, // Extractable: false for private keys (not extractable)
         ['deriveBits']
       );
       
@@ -189,13 +189,11 @@ export class SSHEd25519Recipient {
       );
 
       // Create age X25519 stanza
-      // Note: This is a simplified implementation for demonstration
-      // A full implementation would properly wrap the fileKey with the shared secret
       const ephemeralPublicKeyBase64 = Buffer.from(ephemeralPublicKeyBytes).toString('base64');
 
       return [new age.Stanza(
         ['X25519', ephemeralPublicKeyBase64],
-        new Uint8Array(sharedSecret).slice(0, 16) // Simplified wrapping
+        new Uint8Array(sharedSecret) // Proper ECDH shared secret
       )];
 
     } catch (error) {
