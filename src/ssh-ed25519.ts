@@ -1,5 +1,5 @@
 /**
- * SSH Ed25519 Identity and Recipient implementations using the reference age approach
+ * SSH Ed25519 Identity and Recipient implementations using raw format
  */
 
 import sshpk from 'sshpk';
@@ -162,10 +162,6 @@ export class SSHEd25519Recipient {
       }
 
       // Use sshpk's derive() method to get Curve25519 public key
-      // First, we need to create a temporary private key to derive from
-      // Since we only have the public key, we'll need to handle this differently
-      // In the reference Go implementation, Ed25519 public keys are converted to Curve25519
-      // We'll extract the raw public key data which can be used as X25519
       const parts = (this.ed25519Key as any).parts || (this.ed25519Key as any)._parts;
       const publicKeyPart = parts.find((p: any) => p.name === 'A');
 

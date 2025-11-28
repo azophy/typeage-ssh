@@ -1,5 +1,5 @@
 /**
- * SSH RSA Identity and Recipient implementations using the reference age approach
+ * SSH RSA Identity and Recipient implementations using ASN.1 DER format
  */
 
 import sshpk from 'sshpk';
@@ -35,12 +35,12 @@ export class SSHRSAIdentity {
         throw new Error(`RSA key size is too small: ${keySize}, minimum 2048 bits required`);
       }
 
-      // Convert to Web Crypto API format using JWK
-      const jwkObject = await this.rsaToJwk(this.rsaKey);
+      // Convert to Web Crypto API format using PKCS#8 DER format for private key
+      const pkcs8Buffer = this.rsaKey.toBuffer('pkcs8');
 
       this.rsaCryptoKey = await crypto.subtle.importKey(
-        'jwk',
-        jwkObject,
+        'pkcs8',
+        pkcs8Buffer,
         { name: 'RSA-OAEP', hash: 'SHA-256' },
         false, // extractable
         ['decrypt']
@@ -50,96 +50,6 @@ export class SSHRSAIdentity {
       console.error('RSA initialization error details:', error);
       throw new Error(`Failed to initialize SSH RSA identity: ${error instanceof Error ? error.message : 'Unknown error'}`);
     }
-  }
-
-  /**
-   * Helper to convert RSA key to JWK format
-   */
-  private rsaToJwk(key: sshpk.PrivateKey | sshpk.Key): Promise<any> {
-    return new Promise((resolve, reject) => {
-      try {
-        // Extract key parts from sshpk key
-        const parts = (key as any).parts || (key as any)._parts;
-
-        if (!parts) {
-          reject(new Error('Could not extract key parts'));
-          return;
-        }
-
-        // Function to safely convert binary data to base64url
-        const toBase64Url = (data: any) => {
-          if (!data) return undefined;
-
-          let buffer;
-          if (Buffer.isBuffer(data)) {
-            buffer = data;
-          } else if (data instanceof Uint8Array) {
-            buffer = Buffer.from(data);
-          } else {
-            buffer = Buffer.from(data);
-          }
-
-          // Check if buffer is empty
-          if (!buffer || buffer.length === 0) {
-            return undefined;
-          }
-
-          return buffer.toString('base64url');
-        };
-
-        // For RSA public key components (n, e)
-        const nPart = parts.find((p: any) => p.name === 'n');
-        const ePart = parts.find((p: any) => p.name === 'e');
-
-        if (!nPart || !ePart) {
-          reject(new Error('Could not find required RSA key components (n, e)'));
-          return;
-        }
-
-        // Build JWK object for RSA - ensure no undefined values
-        const jwk: any = {
-          kty: 'RSA',
-          n: toBase64Url(nPart.data),
-          e: toBase64Url(ePart.data),
-        };
-
-        // Verify that we have the minimum required fields
-        if (!jwk.n || !jwk.e) {
-          reject(new Error('Could not extract essential RSA key components (n, e)'));
-          return;
-        }
-
-        // Add private key components if this is a private key
-        const isPrivate = key.type === 'rsa' && 'part' in key && typeof (key as any).part === 'object';
-        if (isPrivate) {
-          const dPart = parts.find((p: any) => p.name === 'd');
-          const pPart = parts.find((p: any) => p.name === 'p');
-          const qPart = parts.find((p: any) => p.name === 'q');
-          const dmpPart = parts.find((p: any) => p.name === 'dmp1');
-          const dmqPart = parts.find((p: any) => p.name === 'dmq1');
-          const iqmpPart = parts.find((p: any) => p.name === 'iqmp');
-
-          // Only add private components if they exist and are not undefined
-          if (dPart && dPart.data) jwk.d = toBase64Url(dPart.data);
-          if (pPart && pPart.data) jwk.p = toBase64Url(pPart.data);
-          if (qPart && qPart.data) jwk.q = toBase64Url(qPart.data);
-          if (dmpPart && dmpPart.data) jwk.dp = toBase64Url(dmpPart.data);
-          if (dmqPart && dmqPart.data) jwk.dq = toBase64Url(dmqPart.data);
-          if (iqmpPart && iqmpPart.data) jwk.qi = toBase64Url(iqmpPart.data);
-        }
-
-        // For RSA-OAEP, we only need the basic private exponent 'd' in addition to public components
-        if (isPrivate && !jwk.d) {
-          reject(new Error('Missing required private exponent (d) for RSA private key'));
-          return;
-        }
-
-        resolve(jwk);
-      } catch (error) {
-        console.error('Error creating RSA JWK:', error);
-        reject(error);
-      }
-    });
   }
 
   /**
@@ -218,12 +128,25 @@ export class SSHRSARecipient {
         throw new Error(`RSA key size is too small: ${keySize}, minimum 2048 bits required`);
       }
 
-      // Convert to Web Crypto API format using JWK
-      const jwkObject = await this.rsaToJwk(this.rsaKey);
+      // Convert RSA public key to JWK format
+      const parts = (this.rsaKey as any).parts;
+      const nPart = parts.find((p: any) => p.name === 'n');
+      const ePart = parts.find((p: any) => p.name === 'e');
+
+      if (!nPart || !ePart) {
+        throw new Error('Missing required RSA public key components');
+      }
+
+      // Create JWK for public key
+      const jwk = {
+        kty: 'RSA',
+        n: nPart.data.toString('base64url'),
+        e: ePart.data.toString('base64url'),
+      };
 
       this.rsaCryptoKey = await crypto.subtle.importKey(
         'jwk',
-        jwkObject,
+        jwk,
         { name: 'RSA-OAEP', hash: 'SHA-256' },
         false, // extractable
         ['encrypt']
@@ -232,54 +155,6 @@ export class SSHRSARecipient {
     } catch (error) {
       throw new Error(`Failed to initialize SSH RSA recipient: ${error instanceof Error ? error.message : 'Unknown error'}`);
     }
-  }
-
-  /**
-   * Helper to convert RSA key to JWK format
-   */
-  private rsaToJwk(key: sshpk.PrivateKey | sshpk.Key): Promise<any> {
-    return new Promise((resolve, reject) => {
-      try {
-        // Extract key parts from sshpk key
-        const parts = (key as any).parts || (key as any)._parts;
-
-        if (!parts) {
-          reject(new Error('Could not extract key parts'));
-          return;
-        }
-
-        // Function to safely convert binary data to base64url
-        const toBase64Url = (data: any) => {
-          if (!data) return undefined;
-          let buffer;
-          if (Buffer.isBuffer(data)) {
-            buffer = data;
-          } else if (data instanceof Uint8Array) {
-            buffer = Buffer.from(data);
-          } else {
-            buffer = Buffer.from(data);
-          }
-          return buffer.toString('base64url');
-        };
-
-        // Build JWK object for RSA
-        const jwk: any = {
-          kty: 'RSA',
-          n: toBase64Url(parts.find((p: any) => p.name === 'n')?.data),
-          e: toBase64Url(parts.find((p: any) => p.name === 'e')?.data),
-        };
-
-        // Verify that we have the minimum required fields (public key only)
-        if (!jwk.n || !jwk.e) {
-          reject(new Error('Could not extract essential RSA key components (n, e)'));
-          return;
-        }
-
-        resolve(jwk);
-      } catch (error) {
-        reject(error);
-      }
-    });
   }
 
   /**
